@@ -2,257 +2,131 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<title>円形ブロック崩し 完全版</title>
+<title>円形ブロック崩し（修正版）</title>
 <style>
-body {
-  background: #111;
-  color: #eee;
-  text-align: center;
-  font-family: sans-serif;
-}
-canvas {
-  background: #000;
-  border: 1px solid #555;
-  margin-top: 10px;
-}
+body { background: #111; color: #eee; text-align: center; font-family: sans-serif; margin: 0; }
+canvas { background: #000; border: 1px solid #555; margin-top: 10px; cursor: crosshair; }
 </style>
 </head>
 <body>
-<h2>円形ブロック崩し（完全版）</h2>
-<p>操作：マウス or ← → キー</p>
+<h2>円形ブロック崩し</h2>
+<p>操作：マウス移動(パドル回転) / クリック or スペース(ビーム発射)</p>
 <canvas id="game" width="600" height="600"></canvas>
 
 <script>
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
+const W = 600, H = 600, cx = 300, cy = 300;
 
-const W = canvas.width;
-const H = canvas.height;
-const cx = W / 2;
-const cy = H / 2;
-
-// 円形フィールド
 const fieldRadius = 260;
-
-// ブロック円
 const blockRadius = 200;
-
-// パドル円（ブロックの直上）
 const paddleRadius = 170;
 const paddleWidthAngle = Math.PI / 14;
 let paddleAngle = -Math.PI / 2;
-
-// 玉
-let ball = {
-  x: cx,
-  y: cy,
-  vx: 3,
-  vy: -3,
-  r: 8
-};
-
-// ブロック生成
-const blocks = [];
-const blockCount = 36;
-const blockSize = 20;
-
-for (let i = 0; i < blockCount; i++) {
-  const angle = (i / blockCount) * Math.PI * 2;
-  const bx = cx + Math.cos(angle) * blockRadius;
-  const by = cy + Math.sin(angle) * blockRadius;
-  blocks.push({ x: bx, y: by, angle, alive: true });
-}
-
-// 残機
 let lives = 10;
-let gameOver = false;
 
-// 入力
+let ball = { x: cx, y: cy, vx: 3, vy: -3, r: 8 };
+let beam = null;
+
+const blocks = [];
+for (let i = 0; i < 36; i++) {
+    const angle = (i / 36) * Math.PI * 2;
+    blocks.push({ 
+        x: cx + Math.cos(angle) * blockRadius, 
+        y: cy + Math.sin(angle) * blockRadius, 
+        alive: true 
+    });
+}
+
+// 入力処理
 const keys = { left: false, right: false };
-window.addEventListener("keydown", e => {
-  if (e.key === "ArrowLeft") keys.left = true;
-  if (e.key === "ArrowRight") keys.right = true;
+window.addEventListener("keydown", e => { 
+    if(e.key === "ArrowLeft") keys.left = true; 
+    if(e.key === "ArrowRight") keys.right = true; 
+    if(e.key === " ") fireBeam(); 
 });
-window.addEventListener("keyup", e => {
-  if (e.key === "ArrowLeft") keys.left = false;
-  if (e.key === "ArrowRight") keys.right = false;
+window.addEventListener("keyup", e => { 
+    if(e.key === "ArrowLeft") keys.left = false; 
+    if(e.key === "ArrowRight") keys.right = false; 
 });
+canvas.addEventListener("mousedown", fireBeam); // 左クリックで発射
 
-// マウスで角度指定
+function fireBeam() {
+    if (beam) return;
+    const speed = 10;
+    // パドルの方向（中心に向かうベクトル）を計算
+    const angleToCenter = paddleAngle + Math.PI; 
+    beam = {
+        x: cx + Math.cos(paddleAngle) * paddleRadius,
+        y: cy + Math.sin(paddleAngle) * paddleRadius,
+        vx: Math.cos(angleToCenter) * speed,
+        vy: Math.sin(angleToCenter) * speed
+    };
+}
+
 canvas.addEventListener("mousemove", e => {
-  const rect = canvas.getBoundingClientRect();
-  const mx = e.clientX - rect.left;
-  const my = e.clientY - rect.top;
-  const dx = mx - cx;
-  const dy = my - cy;
-  paddleAngle = Math.atan2(dy, dx);
+    const rect = canvas.getBoundingClientRect();
+    paddleAngle = Math.atan2((e.clientY - rect.top) - cy, (e.clientX - rect.left) - cx);
 });
-
-// ベクトルを角度に変換
-function vecToAngle(vx, vy) {
-  return Math.atan2(vy, vx);
-}
-
-// 角度からベクトル
-function angleToVec(a, speed) {
-  return { vx: Math.cos(a) * speed, vy: Math.sin(a) * speed };
-}
 
 function update() {
-  if (gameOver) return;
+    if(keys.left) paddleAngle -= 0.05;
+    if(keys.right) paddleAngle += 0.05;
 
-  // パドル移動
-  const paddleSpeed = 0.05;
-  if (keys.left) paddleAngle -= paddleSpeed;
-  if (keys.right) paddleAngle += paddleSpeed;
-
-  // 玉移動
-  ball.x += ball.vx;
-  ball.y += ball.vy;
-
-  // 外周反射
-  const dx = ball.x - cx;
-  const dy = ball.y - cy;
-  const dist = Math.sqrt(dx * dx + dy * dy);
-  const maxDist = fieldRadius - ball.r;
-
-  if (dist > maxDist) {
-    const nx = dx / dist;
-    const ny = dy / dist;
-    const dot = ball.vx * nx + ball.vy * ny;
-    ball.vx -= 2 * dot * nx;
-    ball.vy -= 2 * dot * ny;
-
-    // 少しランダム回転（往復防止）
-    const noise = (Math.random() - 0.5) * 0.2;
-    const angle = vecToAngle(ball.vx, ball.vy) + noise;
-    const speed = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy);
-    const v = angleToVec(angle, speed);
-    ball.vx = v.vx;
-    ball.vy = v.vy;
-
-    ball.x = cx + nx * maxDist;
-    ball.y = cy + ny * maxDist;
-  }
-
-  // ブロック衝突
-  for (const b of blocks) {
-    if (!b.alive) continue;
-    const bdx = ball.x - b.x;
-    const bdy = ball.y - b.y;
-    const d2 = bdx * bdx + bdy * bdy;
-    const hitDist = ball.r + blockSize / 2;
-
-    if (d2 < hitDist * hitDist) {
-      b.alive = false;
-
-      const d = Math.sqrt(d2) || 1;
-      const nx = bdx / d;
-      const ny = bdy / d;
-      const dot = ball.vx * nx + ball.vy * ny;
-      ball.vx -= 2 * dot * nx;
-      ball.vy -= 2 * dot * ny;
-
-      // ランダム微調整（往復防止）
-      const noise = (Math.random() - 0.5) * 0.2;
-      const angle = vecToAngle(ball.vx, ball.vy) + noise;
-      const speed = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy);
-      const v = angleToVec(angle, speed);
-      ball.vx = v.vx;
-      ball.vy = v.vy;
-
-      break;
+    if (beam) {
+        beam.x += beam.vx; beam.y += beam.vy;
+        
+        // 中心まで到達したら消去
+        const d = Math.hypot(beam.x - cx, beam.y - cy);
+        if (d < 20) beam = null; 
+        
+        // 玉との衝突（当たり判定を少し大きく）
+        if (beam && Math.hypot(beam.x - ball.x, ball.y - beam.y) < 20) {
+            const angleToCenter = Math.atan2(cy - ball.y, cx - ball.x);
+            const speed = Math.hypot(ball.vx, ball.vy);
+            ball.vx = Math.cos(angleToCenter) * speed;
+            ball.vy = Math.sin(angleToCenter) * speed;
+            beam = null;
+        }
     }
-  }
 
-  // パドル衝突
-  const pdx = ball.x - cx;
-  const pdy = ball.y - cy;
-  const ballAngle = Math.atan2(pdy, pdx);
-  let diff = ballAngle - paddleAngle;
-  diff = (diff + Math.PI) % (Math.PI * 2) - Math.PI;
-
-  const ballDist = Math.sqrt(pdx * pdx + pdy * pdy);
-  const radialDiff = Math.abs(ballDist - paddleRadius);
-
-  if (Math.abs(diff) < paddleWidthAngle && radialDiff < 15) {
-    lives--;
-    if (lives <= 0) gameOver = true;
-
-    // 元の反射角
-    const originalAngle = vecToAngle(ball.vx, ball.vy);
-
-    // 自機方向へ 70% 寄せる（誘導強め）
-    let newAngle = originalAngle * 0.3 + paddleAngle * 0.7;
-
-    // 微小ランダム
-    newAngle += (Math.random() - 0.5) * 0.15;
-
-    const speed = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy);
-    const v = angleToVec(newAngle, speed);
-    ball.vx = v.vx;
-    ball.vy = v.vy;
-
-    ball.x = cx + Math.cos(newAngle) * (paddleRadius - 20);
-    ball.y = cy + Math.sin(newAngle) * (paddleRadius - 20);
-  }
+    ball.x += ball.vx; ball.y += ball.vy;
+    
+    // 外壁反射
+    const dist = Math.hypot(ball.x - cx, ball.y - cy);
+    if (dist + ball.r > fieldRadius) {
+        const angle = Math.atan2(ball.y - cy, ball.x - cx);
+        const speed = Math.hypot(ball.vx, ball.vy);
+        ball.vx = Math.cos(angle + Math.PI) * speed;
+        ball.vy = Math.sin(angle + Math.PI) * speed;
+        ball.x = cx + Math.cos(angle) * (fieldRadius - ball.r);
+        ball.y = cy + Math.sin(angle) * (fieldRadius - ball.r);
+    }
 }
 
 function draw() {
-  ctx.clearRect(0, 0, W, H);
-
-  // 外周
-  ctx.strokeStyle = "#444";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(cx, cy, fieldRadius, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // ブロック
-  for (const b of blocks) {
-    if (!b.alive) continue;
+    ctx.clearRect(0, 0, W, H);
+    
+    // ブロック
     ctx.fillStyle = "#4af";
-    ctx.fillRect(b.x - blockSize/2, b.y - blockSize/2, blockSize, blockSize);
-  }
+    blocks.forEach(b => { if(b.alive) ctx.fillRect(b.x-10, b.y-10, 20, 20); });
+    
+    // パドル
+    ctx.strokeStyle = "#fa4"; ctx.lineWidth = 10;
+    ctx.beginPath(); 
+    ctx.arc(cx, cy, paddleRadius, paddleAngle - paddleWidthAngle, paddleAngle + paddleWidthAngle); 
+    ctx.stroke();
+    
+    // 玉
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2); ctx.fill();
+    
+    // ビーム
+    if (beam) { ctx.fillStyle = "#ff0"; ctx.fillRect(beam.x-5, beam.y-5, 10, 10); }
 
-  // パドル
-  ctx.strokeStyle = "#fa4";
-  ctx.lineWidth = 10;
-  ctx.beginPath();
-  ctx.arc(cx, cy, paddleRadius,
-    paddleAngle - paddleWidthAngle,
-    paddleAngle + paddleWidthAngle);
-  ctx.stroke();
-
-  // 玉
-  ctx.fillStyle = "#fff";
-  ctx.beginPath();
-  ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
-  ctx.fill();
-
-  // UI
-  ctx.fillStyle = "#fff";
-  ctx.font = "16px sans-serif";
-  ctx.fillText("残機: " + lives, 10, 20);
-
-  if (gameOver) {
-    ctx.fillStyle = "rgba(0,0,0,0.7)";
-    ctx.fillRect(0, H/2 - 40, W, 80);
-    ctx.fillStyle = "#f44";
-    ctx.font = "32px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("GAME OVER", W/2, H/2);
-    ctx.textAlign = "left";
-  }
+    update();
+    requestAnimationFrame(draw);
 }
-
-function loop() {
-  update();
-  draw();
-  requestAnimationFrame(loop);
-}
-
-loop();
+draw();
 </script>
 </body>
 </html>
